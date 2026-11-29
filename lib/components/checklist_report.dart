@@ -33,8 +33,8 @@ class FuelSummary {
     if (!complete) { return FuelSummary._(liters, null); }
 
     var totalKva = 0.0;
-    for (final feed in config.pln) {
-      final kva = ChecklistReport.number(values['${feed['id']}.kva']);
+    for (final id in config.panelIds) {
+      final kva = ChecklistReport.number(values['$id.kva']);
       if (kva == null || !kva.isFinite || kva < 0) {
         return FuelSummary._(liters, null);
       }
@@ -100,8 +100,8 @@ class ChecklistReport {
     final people = staff.whereType<String>().map((name) => name.trim()).where((name) => name.isNotEmpty).toList();
     final row = <String, dynamic>{
       'ID': reportId, 'Hari/Tanggal': day, 'Waktu': time, 'Nomor OLO': olo,
-      'Total Solar': fuel.totalLiters, 'Backup Time Jam': fuel.hours,
-      'Backup Time Hari': fuel.days, 'Pelaksana': people.join(' / '),
+      'Total Solar': fuel.totalLiters, 'Backup Time Jam': fuel.hours ?? 'N/A',
+      'Backup Time Hari': fuel.days ?? 'N/A', 'Pelaksana': people.join(' / '),
     };
     Map<String, dynamic> tank(int index) {
       final item = tanks[index];
@@ -115,15 +115,24 @@ class ChecklistReport {
     final data = <String, dynamic>{
       'region': config.region, 'siteName': config.name, 'siteId': config.id,
       'olo': [if (olo.isNotEmpty) {'nomor': olo}], 'tanggal': day, 'waktu': time,
-      'statusPln': v('statusPln'), 'capacityTrafo': fixed(config.power['transformerKva']),
+      'statusPln': v('statusPln'), 'capacityTrafo': fixed(config.transformers.first['capacityKva']),
       'racks': v('racks'), 'totalSolar': display(fuel.totalLiters), 'backupTime': fuel.backupText,
       'backupJam': fuel.hours?.toStringAsFixed(1).replaceAll('.', ',') ?? '—',
       'backupHari': fuel.days?.toStringAsFixed(1).replaceAll('.', ',') ?? '—',
       'pelaksana': people.map((name) => '- $name').join('\n'),
       'kondisi': config.json['buildingCondition'] ?? 'AMAN',
+      'transformers': [for (final (i, t) in config.transformers.indexed) {
+        'no': i + 1, 'capacityKva': fixed(t['capacityKva']),
+      }],
+      'lvmdp': [for (final (i, id) in config.panelIds.indexed) {
+        ...fieldsByDevice[id]!, 'no': i + 1, 'judul': config.panelTitle(i),
+      }],
       'pln': [for (var i = 0; i < feeds.length; i++) {
+        // Template lama membaca pengukuran panel lewat blok pln.
+        for (final field in fieldsByDevice[config.panelIds.first]!.keys)
+          field: i < config.panelIds.length ? v('${config.panelIds[i]}.$field') : '—',
         ...device(feeds[i]), 'no': i + 1, 'capacityKva': fixed(feeds[i]['capacityKva']),
-        'judul': feeds.length == 1 ? 'Load PLN' : 'Load PLN ${i + 1}',
+        'judul': i < config.panelIds.length ? config.panelTitle(i) : '—',
       }],
       'perangkat': [for (final e in {'genset':'Genset','pac':'PAC','rectifier':'Rectifier','ups':'UPS'}.entries)
         {'nama': e.value, 'failed': v('failed.${e.key}'), 'total': totals[e.key]}],
@@ -204,12 +213,16 @@ class ChecklistReport {
         'Total Solar', 'Backup Time Jam', 'Backup Time Hari', 'Pelaksana', 'PUE'])
         key: report[key] ?? '',
       'Site ID': c.id, 'Status PLN': value('statusPln'),
-      'Capacity Trafo': c.power['transformerKva'] ?? '',
+      'Capacity Trafo': c.transformers.first['capacityKva'] ?? '',
       'Jumlah Rak': value('racks'),
       'Total Kapasitas Tangki': c.items('tanks').fold<num>(0, (sum, t) => sum + (t['capacityLiters'] as num)),
     };
     for (final e in {'genset':'Genset', 'pac':'PAC', 'rectifier':'Rectifier', 'ups':'UPS'}.entries) {
       row['${e.value} Failed'] = value('failed.${e.key}');
+    }
+    for (final (i, t) in c.transformers.indexed) {
+      final no = (i + 1).toString().padLeft(2, '0');
+      row['Trafo $no Capacity'] = t['capacityKva'] ?? '';
     }
     for (var i = 0; i < c.pln.length; i++) {
       final p = c.pln[i]; final id = p['id'];
@@ -220,6 +233,9 @@ class ChecklistReport {
       row['PLN $no KWH'] = kwh;
       row[i == 0 ? 'Capacity PLN' : 'Capacity PLN ${i + 1}'] = capacity;
       row[i == 0 ? 'KWH' : 'KWH PLN ${i + 1}'] = kwh;
+    }
+    for (final (i, id) in c.panelIds.indexed) {
+      final no = (i + 1).toString().padLeft(2, '0');
       for (final prefix in ['LVMDP $no', i == 0 ? 'LVMDP' : 'PLN ${i + 1}']) {
         for (final e in {'kva':'kVA', 'kw':'kW', 'cos':'CosPhi'}.entries) {
           row['$prefix ${e.value}'] = value('$id.${e.key}');
@@ -247,9 +263,9 @@ class ChecklistReport {
         final prefix = '${key == 'ups' ? 'UPS' : 'Rect'} ${(i + 1).toString().padLeft(2, '0')}';
         final mapping = key == 'ups'
             ? {'status':'Status','kw':'Load kW','kva':'Load kVA','occ':'Occupancy (%)',
-          'volt':'Batt Voltage','runtime':'Runtime',
-          for (final p in ['R','S','T']) 'v$p':'Output $p (V)',
-          for (final p in ['R','S','T']) 'a$p':'Arus $p (A)'}
+               'volt':'Batt Voltage','runtime':'Runtime',
+               for (final p in ['R','S','T']) 'v$p':'Output $p (V)',
+               for (final p in ['R','S','T']) 'a$p':'Arus $p (A)'}
             : {'status':'Status','kw':'Load kW','amp':'Load Ampere','volt':'Voltage','occ':'Load Occupancy (%)'};
         final off = values['$id.status'] == 'OFF';
         for (final e in mapping.entries) {
@@ -271,7 +287,7 @@ class ChecklistReport {
         row[key] = 'N/A';
       }
     }
-    final slots = RegExp(r'^(?:(?:Rect|UPS|PLN|LVMDP) \d+ |(?:Kap|Status|SMU|Batt Volt|Suhu) Genset \d+$|(?:KWH PLN|Capacity PLN) \d+$|Lantai .+ (?:Suhu|Humidity)$)');
+    final slots = RegExp(r'^(?:(?:Rect|UPS|PLN|LVMDP|Trafo) \d+ |(?:Kap|Status|SMU|Batt Volt|Suhu) Genset \d+$|(?:KWH PLN|Capacity PLN) \d+$|Lantai .+ (?:Suhu|Humidity)$)');
     return {
       for (final header in c.sheetHeaders)
         if (row.containsKey(header)) header: row[header]

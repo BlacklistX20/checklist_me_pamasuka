@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
@@ -18,6 +19,7 @@ import '../components/floating_pill_tabs.dart';
 import '../components/checklist_photo_button.dart';
 import '../components/checklist_photos.dart';
 import '../components/checklist_report.dart';
+import '../components/checklist_transfer.dart';
 import '../components/photo_preview.dart';
 
 /// Form bersama untuk site yang sudah dipilih dan diverifikasi pada halaman utama.
@@ -459,6 +461,80 @@ class _SiteChecklistPageState extends State<SiteChecklistPage> with WidgetsBindi
     }
   }
 
+  Future<void> _importChecklist() async {
+    final config = _config;
+    if (_busy || config == null || config.json['import'] != true) return;
+    setState(() => _working = true);
+    try {
+      final file = await FilePicker.pickFile(
+        dialogTitle: 'Impor checklist',
+        type: FileType.custom,
+        allowedExtensions: const ['json'],
+      );
+      if (file == null || !mounted) return;
+      final imported = ChecklistTransfer.decode(config, utf8.decode(await file.readAsBytes()));
+      if (!mounted) return;
+
+      final existing = _values();
+      final hasInput = config.fields.any((f) =>
+      !f.readOnly && (existing[f.id]?.trim().isNotEmpty ?? false));
+      if (hasInput || _staff.any((s) => s?.trim().isNotEmpty ?? false) || _pending != null ||
+          config.items('photos').any((p) => _photos!.has(p['id'] as String))) {
+        final confirmed = await _confirm('Ganti isian checklist?',
+            'Isian pengukuran dan status akan diganti dengan isi file. '
+                'Kolom yang tidak ada dalam file akan dikosongkan. Nama pelaksana dan foto tetap tersimpan.');
+        if (!confirmed || !mounted) return;
+      }
+
+      // Terapkan kedua kolom BBM sekaligus agar listener tinggi tidak menimpa volume dari file.
+      _debounce?.cancel();
+      _calculating = true;
+      try {
+        _selections.clear();
+        for (final f in config.fields.where((f) => !f.readOnly)) {
+          final value = imported[f.id];
+          if (f.options.isEmpty) {
+            _controllers[f.id]!.text = value ?? '';
+          } else if (value != null) {
+            _selections[f.id] = value;
+          }
+        }
+      } finally {
+        _calculating = false;
+      }
+      setState(() {
+        if (_pending == null) _report = '';
+        _note = 'Draf berhasil diimpor. Periksa isian sebelum mengirim laporan.';
+      });
+      await _saveDraft();
+    } catch (e) {
+      _message('Gagal mengimpor checklist. $e');
+    } finally {
+      if (mounted) setState(() => _working = false);
+    }
+  }
+
+  Future<void> _exportChecklist() async {
+    final config = _config;
+    if (_busy || config == null || config.json['import'] != true) return;
+    setState(() => _working = true);
+    try {
+      final data = ChecklistTransfer.encode(config, _values());
+      final id = config.id.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
+      final file = await FilePicker.saveFile(
+        dialogTitle: 'Ekspor checklist',
+        fileName: 'Checklist_${id}_${DateTime.now().millisecondsSinceEpoch}.json',
+        mimeType: 'application/json',
+        bytes: utf8.encode(data),
+      );
+      if (file != null) _message('Draf checklist berhasil diekspor.');
+    } catch (e) {
+      _message('Gagal mengekspor checklist. $e');
+    } finally {
+      if (mounted) setState(() => _working = false);
+    }
+  }
+
   Widget _reportTab() {
     final config = _config!;
     final values = _values();
@@ -470,6 +546,15 @@ class _SiteChecklistPageState extends State<SiteChecklistPage> with WidgetsBindi
       Text('Terisi $filled/${fields.length} kolom', style: const TextStyle(fontWeight: FontWeight.bold)),
       const SizedBox(height: 8), LinearProgressIndicator(value: fields.isEmpty ? 0 : filled / fields.length),
       const SizedBox(height: 12),
+      if (config.json['import'] == true) ...[
+        Wrap(spacing: 8, runSpacing: 6, children: [
+          OutlinedButton.icon(onPressed: _busy ? null : _importChecklist,
+              icon: const Icon(Icons.file_open), label: const Text('Impor JSON')),
+          OutlinedButton.icon(onPressed: _busy ? null : _exportChecklist,
+              icon: const Icon(Icons.save_alt), label: const Text('Ekspor JSON')),
+        ]),
+        const SizedBox(height: 12),
+      ],
       _staffCard(config.names),
       SectionCard(title: 'Kolase Foto', child: Wrap(spacing: 8, children: [
         for (final c in config.items('collages')) OutlinedButton.icon(onPressed: _busy ? null : () => _collage(c),
