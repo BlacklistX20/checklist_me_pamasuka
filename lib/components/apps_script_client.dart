@@ -9,15 +9,47 @@ class AppsScriptClient {
   static const defaultTimeout = Duration(seconds: 25);
 
   static Future<http.Response> get(
-    String url, {
-    Duration timeout = defaultTimeout,
-  }) => http.get(Uri.parse(url)).timeout(timeout);
+      String url, {
+        Duration timeout = defaultTimeout,
+      }) async {
+    final uri = Uri.parse(url);
+    final response = await http.get(uri).timeout(timeout);
+    if (uri.queryParameters['action'] != 'getConfig') {
+      return response;
+    }
+    if (response.statusCode != 200) {
+      throw FormatException('Gagal mengambil konfigurasi (HTTP ${response.statusCode}). Periksa URL dan akses deployment Apps Script.');
+    }
+    final body = response.body.trimLeft();
+    if (body.isEmpty) {
+      throw const FormatException('Respons getConfig kosong. Periksa fungsi doGet pada deployment aktif.');
+    }
+    if (body.startsWith('<')) {
+      throw const FormatException('Respons getConfig berupa HTML. Periksa URL /exec dan izin akses deployment Apps Script.');
+    }
+    Object? result;
+    try {
+      result = jsonDecode(body);
+    } on FormatException {
+      throw const FormatException('Respons getConfig berisi JSON yang tidak valid. Periksa keluaran doGet pada deployment aktif.');
+    }
+    if (result is! Map<String, dynamic>) {
+      throw const FormatException('Respons getConfig harus berupa objek JSON.');
+    }
+    if (result['status'] == 'error') {
+      final message = result['message'];
+      if (message is String && message.trim().isNotEmpty) {
+        throw FormatException('Server menolak konfigurasi. ${message.trim()}');
+      }
+    }
+    return response;
+  }
 
   static Future<http.Response> _post(
-    String url,
-    Map<String, dynamic> payload,
-    Duration timeout,
-  ) async {
+      String url,
+      Map<String, dynamic> payload,
+      Duration timeout,
+      ) async {
     final uri = Uri.parse(url);
     final request = http.Request('POST', uri)
       ..headers['Content-Type'] = 'application/json'
@@ -28,7 +60,9 @@ class AppsScriptClient {
     var current = uri;
     for (var i = 0; i < 3 && (response.statusCode == 302 || response.statusCode == 303); i++) {
       final location = response.headers['location'];
-      if (location == null) break;
+      if (location == null) {
+        break;
+      }
       current = current.resolve(location);
       response = await http.get(current).timeout(timeout);
     }
@@ -36,7 +70,9 @@ class AppsScriptClient {
   }
 
   static Map<String, dynamic>? _reply(http.Response response) {
-    if (response.statusCode != 200) return null;
+    if (response.statusCode != 200) {
+      return null;
+    }
     try {
       final value = jsonDecode(utf8.decode(response.bodyBytes));
       return value is Map<String, dynamic> ? value : null;
@@ -46,10 +82,10 @@ class AppsScriptClient {
   }
 
   static Future<http.Response> postJson(
-    String url,
-    Map<String, dynamic> payload, {
-    Duration timeout = defaultTimeout,
-  }) async {
+      String url,
+      Map<String, dynamic> payload, {
+        Duration timeout = defaultTimeout,
+      }) async {
     final row = payload['data'];
     if (payload['action'] != null || row is! Map ||
         row['Site ID'] == null || row['ID'] == null) {
@@ -71,7 +107,9 @@ class AppsScriptClient {
     }
 
     for (final delay in [Duration.zero, const Duration(seconds: 3)]) {
-      if (delay != Duration.zero) await Future<void>.delayed(delay);
+      if (delay != Duration.zero) {
+        await Future<void>.delayed(delay);
+      }
       try {
         final response = await _post(url, {
           'action': 'checkReportStatus',
@@ -82,7 +120,9 @@ class AppsScriptClient {
         }, timeout);
         final reply = _reply(response);
         if (reply == null || reply['status'] != 'success' ||
-            reply['siteId'] != site || reply['reportId'] != id) continue;
+            reply['siteId'] != site || reply['reportId'] != id) {
+          continue;
+        }
         if (reply['stored'] == true) {
           return http.Response(
             jsonEncode({
@@ -95,7 +135,9 @@ class AppsScriptClient {
           );
         }
         if (reply['stored'] == false && original != null &&
-            _reply(original)?['status'] == 'error') return original;
+            _reply(original)?['status'] == 'error') {
+          return original;
+        }
       } on Exception {
         // Draf pending tetap dipegang halaman Report dengan ID semula.
       }
