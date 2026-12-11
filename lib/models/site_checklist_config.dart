@@ -212,6 +212,9 @@ class SiteChecklistConfig {
                 'sheetPrefix ${item['id']} harus berupa teks yang tidak kosong.');
           }
         }
+        if (key == 'rectifiers') {
+          positiveOrNull(item['capacityA'], 'capacityA ${item['id']}');
+        }
         if (key == 'gensets' || key == 'ups') {
           check(item['capacityKva'] is num && (item['capacityKva'] as num) > 0, 'capacityKva ${item['id']} harus positif.');
         }
