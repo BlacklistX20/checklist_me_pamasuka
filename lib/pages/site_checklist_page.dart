@@ -159,7 +159,13 @@ class _SiteChecklistPageState extends State<SiteChecklistPage> with WidgetsBindi
       try { await photos.restore(); } catch (e) { _note = 'Pemulihan foto: $e'; }
       if (!mounted) { return; }
       for (final f in config.fields.where((f) => !f.readOnly && f.options.isEmpty)) {
-        _controllers[f.id]!.addListener(() => _changed(f.id));
+        final controller = _controllers[f.id]!;
+        var previous = controller.text;
+        controller.addListener(() {
+          if (controller.text == previous) return;
+          previous = controller.text;
+          _changed(f.id);
+        });
       }
       setState(() { _loading = false; _error = ''; });
       await _saveDraft();
@@ -198,7 +204,10 @@ class _SiteChecklistPageState extends State<SiteChecklistPage> with WidgetsBindi
       for (final r in _config!.items('rectifiers')) {
         if (r['id'] == id.split('.').first && r['capacityA'] is num) {
           _calculating = true;
-          try { _syncRectifier(r['id'] as String, r['capacityA'] as num); }
+          try {
+            _syncRectifier(r['id'] as String, r['capacityA'] as num,
+                updateOccupancy: id.endsWith('.amp'));
+          }
           finally { _calculating = false; }
           break;
         }
@@ -316,17 +325,31 @@ class _SiteChecklistPageState extends State<SiteChecklistPage> with WidgetsBindi
 
   bool get _ocrEnabled => _config?.json['ocrEnabled'] == true;
 
-  void _syncRectifier(String id, num capacity) {
+  void _syncRectifier(String id, num capacity, {
+    bool onlyEmpty = false,
+    bool updateOccupancy = true,
+  }) {
     final amp = ChecklistReport.number(_controllers['$id.amp']?.text);
     final volt = ChecklistReport.number(_controllers['$id.volt']?.text);
-    _controllers['$id.kw']!.text = amp == null || volt == null ? '' :
-    ChecklistReport.display(amp * volt / 1000);
-    _controllers['$id.occ']!.text = amp == null ? '' : ChecklistReport.display(amp * 100 / capacity);
+    final load = _controllers['$id.kw']!;
+    final occupancy = _controllers['$id.occ']!;
+
+    if (!onlyEmpty || load.text.trim().isEmpty) {
+      load.text = amp == null || volt == null
+          ? '' : ChecklistReport.display(amp * volt / 1000);
+    }
+    if (updateOccupancy && (!onlyEmpty || occupancy.text.trim().isEmpty)) {
+      occupancy.text = amp == null
+          ? '' : ChecklistReport.display(amp * 100 / capacity);
+    }
   }
 
   void _syncAllRectifiers() {
-    for (final r in _config!.items('rectifiers')) {
-      if (r['capacityA'] is num) _syncRectifier(r['id'] as String, r['capacityA'] as num);
+    for (final rect in _config!.items('rectifiers')) {
+      final capacity = rect['capacityA'];
+      if (capacity is num && capacity > 0) {
+        _syncRectifier(rect['id'] as String, capacity, onlyEmpty: true);
+      }
     }
   }
 
@@ -409,7 +432,7 @@ class _SiteChecklistPageState extends State<SiteChecklistPage> with WidgetsBindi
     final labels = <String,String>{
       if (group == 'ups') ...{'output':'OCR Output UPS', 'battery':'OCR Baterai UPS'},
       if (group == 'rectifiers') 'rect':'OCR Rectifier',
-      if (_config!.panelIds.contains(card.id)) 'neutral':'OCR Tegangan Phasa-Netral',
+      if (_config!.panelIds.contains(card.id)) 'neutral':'OCR Tegangan R-N/S-N/T-N',
     };
     return [for (final e in labels.entries) ChecklistPhotoButton(label:e.value,
         hasPhoto:false, busy:_busy || card.isOff(_selections), onPressed:() => _temporaryPhoto(e.key, card.id))];
