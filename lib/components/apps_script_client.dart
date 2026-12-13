@@ -8,6 +8,11 @@ class AppsScriptClient {
 
   static const defaultTimeout = Duration(seconds: 25);
 
+  /// Baca isi respons sebagai UTF-8. `response.body` memakai charset dari
+  /// header sehingga huruf non-ASCII bisa rusak bila charset tidak dikirim.
+  static String decode(http.Response response) =>
+      utf8.decode(response.bodyBytes, allowMalformed: true);
+
   static Future<http.Response> get(
       String url, {
         Duration timeout = defaultTimeout,
@@ -20,7 +25,7 @@ class AppsScriptClient {
     if (response.statusCode != 200) {
       throw FormatException('Gagal mengambil konfigurasi (HTTP ${response.statusCode}). Periksa URL dan akses deployment Apps Script.');
     }
-    final body = response.body.trimLeft();
+    final body = decode(response).trimLeft();
     if (body.isEmpty) {
       throw const FormatException('Respons getConfig kosong. Periksa fungsi doGet pada deployment aktif.');
     }

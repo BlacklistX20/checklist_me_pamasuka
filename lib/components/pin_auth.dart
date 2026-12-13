@@ -92,7 +92,7 @@ class PinAuth {
       );
       if (response.statusCode != 200) return null;
 
-      final result = jsonDecode(response.body);
+      final result = jsonDecode(AppsScriptClient.decode(response));
       if (result is! Map) return null;
 
       if (result['status'] == 'success') {

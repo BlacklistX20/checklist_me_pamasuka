@@ -76,7 +76,7 @@ class AppConfigRepository {
     final uri = base.replace(queryParameters: {...base.queryParameters, 'action': 'getConfig'});
     final response = await AppsScriptClient.get(uri.toString());
     if (response.statusCode != 200) throw Exception('Gagal sinkronisasi (HTTP ${response.statusCode}).');
-    final result = configObject(jsonDecode(response.body), 'Respons server');
+    final result = configObject(jsonDecode(AppsScriptClient.decode(response)), 'Respons server');
     if (result['status'] != 'success') throw const FormatException('Server menolak pengambilan konfigurasi.');
     return saveData(result['data']);
   }

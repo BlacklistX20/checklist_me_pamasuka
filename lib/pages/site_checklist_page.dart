@@ -307,7 +307,7 @@ class _SiteChecklistPageState extends State<SiteChecklistPage> with WidgetsBindi
         'data': pending['sheetRow'], 'formSchema': pending['formSchema'] ?? 1,
       });
       if (response.statusCode != 200) { throw StateError('HTTP ${response.statusCode}. Laporan tetap tersimpan.'); }
-      final result = SiteChecklistConfig.map(jsonDecode(response.body));
+      final result = SiteChecklistConfig.map(jsonDecode(AppsScriptClient.decode(response)));
       if (result['status'] == 'success') {
         if (!await _prefs!.remove(_pendingKey)) { throw StateError('Data terkirim tetapi pending belum terhapus; retry menggunakan ID yang sama.'); }
         _pending = null;
@@ -677,7 +677,9 @@ class _SiteChecklistPageState extends State<SiteChecklistPage> with WidgetsBindi
     try {
       final errors = config.validateSubmission(_values(), _staff, _photos!.has).errors;
       if (errors.isNotEmpty && !await _confirm('Ekspor draf belum lengkap?',
-          'Draf masih dapat dilanjutkan di perangkat lain. Lanjut ekspor?')) return;
+          'Draf masih dapat dilanjutkan di perangkat lain. Lanjut ekspor?')) {
+        return;
+      }
       if (!mounted) return;
       final now = DateTime.now().toIso8601String().split('.').first.replaceAll(':', '-').replaceFirst('T', '_');
       final data = ChecklistTransfer.encode(config, _values());
