@@ -7,10 +7,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:forui/forui.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app_dialog.dart';
 import 'apps_script_client.dart';
+import 'secret_store.dart';
 
 enum PinServerStatus { ok, wrong, locked, notConfigured, error }
 
@@ -30,28 +30,32 @@ class PinAuth {
 
   static const Duration verifyTimeout = Duration(seconds: 12);
 
-  static String _tokenKey(String envKey) => 'device_token_$envKey';
-  static String _localKey(String envKey) => 'pin_local_$envKey';
+  /// Tempat token perangkat dan hash PIN lokal. Diisi dengan penyimpanan aman
+  /// di main(); bawaannya memori saja (cocok untuk tes).
+  static SecretStore store = MemorySecretStore();
+
+  static String _tokenKey(String envKey) => '$deviceTokenKeyPrefix$envKey';
+  static String _localKey(String envKey) => '$localPinKeyPrefix$envKey';
 
   // ---- token perangkat ----
-  static String? getToken(SharedPreferences prefs, String envKey) {
-    final t = prefs.getString(_tokenKey(envKey));
+  static String? getToken(String envKey) {
+    final t = store.read(_tokenKey(envKey));
     return (t == null || t.isEmpty) ? null : t;
   }
 
   // ---- hash PIN lokal (ber-salt) ----
   static String _hash(String salt, String pin) => sha256.convert(utf8.encode('$salt:$pin')).toString();
 
-  static bool hasLocal(SharedPreferences prefs, String envKey) => prefs.getString(_localKey(envKey)) != null;
+  static bool hasLocal(String envKey) => store.read(_localKey(envKey)) != null;
 
-  static Future<void> saveLocal(SharedPreferences prefs, String envKey, String pin) async {
+  static Future<void> saveLocal(String envKey, String pin) async {
     final rnd = math.Random.secure();
     final salt = base64Url.encode(List<int>.generate(16, (_) => rnd.nextInt(256)));
-    await prefs.setString(_localKey(envKey), jsonEncode({'s': salt, 'h': _hash(salt, pin)}));
+    await store.write(_localKey(envKey), jsonEncode({'s': salt, 'h': _hash(salt, pin)}));
   }
 
-  static bool matchLocal(SharedPreferences prefs, String envKey, String pin) {
-    final stored = prefs.getString(_localKey(envKey));
+  static bool matchLocal(String envKey, String pin) {
+    final stored = store.read(_localKey(envKey));
     if (stored == null) return false;
     try {
       final m = jsonDecode(stored) as Map<String, dynamic>;
@@ -79,7 +83,7 @@ class PinAuth {
   /// (offline, timeout, atau respons tidak terbaca) sehingga pemanggil boleh memakai hash lokal.
   /// Respons penolakan server diteruskan; tidak dialihkan ke verifikasi offline.
   /// Jika berhasil dan server menerbitkan token baru, token disimpan otomatis.
-  static Future<PinServerResult?> verifyOnServer(SharedPreferences prefs, String envKey, String pin) async {
+  static Future<PinServerResult?> verifyOnServer(String envKey, String pin) async {
     final scriptUrl = dotenv.env['SCRIPT_URL'];
     if (scriptUrl == null || scriptUrl.isEmpty) return null;
     if (!await hasConnection()) return null;
@@ -87,7 +91,7 @@ class PinAuth {
     try {
       final response = await AppsScriptClient.postJson(
         scriptUrl,
-        {'action': 'verifyPin', 'site': envKey, 'pin': pin, 'token': getToken(prefs, envKey) ?? ''},
+        {'action': 'verifyPin', 'site': envKey, 'pin': pin, 'token': getToken(envKey) ?? ''},
         timeout: verifyTimeout,
       );
       if (response.statusCode != 200) return null;
@@ -98,7 +102,7 @@ class PinAuth {
       if (result['status'] == 'success') {
         final newToken = result['token'];
         if (newToken is String && newToken.isNotEmpty) {
-          await prefs.setString(_tokenKey(envKey), newToken);
+          await store.write(_tokenKey(envKey), newToken);
         }
         return const PinServerResult(PinServerStatus.ok);
       }
@@ -112,8 +116,8 @@ class PinAuth {
       if (code == 'not_configured') {
         // Respons eksplisit server tidak boleh dianggap offline dan memakai PIN lama.
         try {
-          await prefs.remove(_localKey(envKey));
-          await prefs.remove(_tokenKey(envKey));
+          await store.delete(_localKey(envKey));
+          await store.delete(_tokenKey(envKey));
         } catch (_) {
           // Penolakan server tetap berlaku meski pembersihan cache gagal.
         }

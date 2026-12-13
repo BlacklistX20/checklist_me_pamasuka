@@ -289,9 +289,9 @@ class _SiteChecklistPageState extends State<SiteChecklistPage> with WidgetsBindi
       builder: (context, style, animation) => PinDialog(style: style, animation: animation,
         title: 'Verifikasi Perangkat', description: 'Masukkan PIN site untuk verifikasi online.',
         verify: (pin) async {
-          final result = await PinAuth.verifyOnServer(_prefs!, widget.siteId, pin);
+          final result = await PinAuth.verifyOnServer(widget.siteId, pin);
           if (result?.status == PinServerStatus.ok) {
-            await PinAuth.saveLocal(_prefs!, widget.siteId, pin);
+            await PinAuth.saveLocal(widget.siteId, pin);
             return null;
           }
           return result?.message ?? 'Verifikasi gagal. Periksa PIN dan koneksi internet.';
@@ -309,7 +309,7 @@ class _SiteChecklistPageState extends State<SiteChecklistPage> with WidgetsBindi
       pending['attempts'] = ((pending['attempts'] as num?)?.toInt() ?? 0) + 1;
       if (!await _prefs!.setString(_pendingKey, jsonEncode(pending))) { throw StateError('Pending gagal disimpan.'); }
       final response = await AppsScriptClient.postJson(_url, {
-        'site_target': widget.siteName, 'token': PinAuth.getToken(_prefs!, widget.siteId) ?? '',
+        'site_target': widget.siteName, 'token': PinAuth.getToken(widget.siteId) ?? '',
         'data': pending['sheetRow'], 'formSchema': pending['formSchema'] ?? 1,
       });
       if (response.statusCode != 200) { throw StateError('HTTP ${response.statusCode}. Laporan tetap tersimpan.'); }
@@ -377,10 +377,10 @@ class _SiteChecklistPageState extends State<SiteChecklistPage> with WidgetsBindi
 
   Future<void> _readPhoto(String kind, String prefix, String path, {bool allowPinRetry = true}) async {
     try {
-      var token = PinAuth.getToken(_prefs!, widget.siteId);
+      var token = PinAuth.getToken(widget.siteId);
       if (token == null || token.isEmpty) {
         if (!await _reauthenticate() || !mounted) return;
-        token = PinAuth.getToken(_prefs!, widget.siteId);
+        token = PinAuth.getToken(widget.siteId);
       }
       final result = await ChecklistOcr.read(url: _url, siteName: widget.siteName,
           siteId: widget.siteId, token: token ?? '', kind: kind, path: path);

@@ -46,6 +46,7 @@ dependencies:
   intl: ^0.20.3
   connectivity_plus: ^7.3.2
   file_picker: 13.4.1
+  flutter_secure_storage: ^11.2.0
 
 dev_dependencies:
   flutter_test:

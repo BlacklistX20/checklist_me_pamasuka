@@ -2,9 +2,12 @@ import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:forui/forui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'components/app_notifier.dart';
 import 'components/app_theme.dart';
+import 'components/pin_auth.dart';
+import 'components/secret_store.dart';
 import 'pages/home_page.dart';
 
 Future<void> main() async {
@@ -59,6 +62,17 @@ Future<void> main() async {
     );
     return;
   }
+
+  // Token perangkat dan hash PIN lokal disimpan di Android Keystore, bukan
+  // SharedPreferences. Nilai lama dipindahkan satu kali saat pertama dibuka.
+  final secrets = SecureSecretStore();
+  await secrets.init();
+  try {
+    await migrateSecretsFromPrefs(await SharedPreferences.getInstance(), secrets);
+  } catch (e) {
+    debugPrint('Migrasi token dan hash PIN gagal: $e');
+  }
+  PinAuth.store = secrets;
 
   runApp(const ChecklistGedungApp());
 }

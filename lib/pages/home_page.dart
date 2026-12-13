@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:forui/forui.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:crypto/crypto.dart';
 
 import '../components/app_notifier.dart';
@@ -84,17 +83,16 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
-  Future<void> _tryObtainToken(SharedPreferences prefs, String key, String pin) async {
+  Future<void> _tryObtainToken(String key, String pin) async {
     try {
-      final result = await PinAuth.verifyOnServer(prefs, key, pin);
-      if (result?.status == PinServerStatus.ok) await PinAuth.saveLocal(prefs, key, pin);
+      final result = await PinAuth.verifyOnServer(key, pin);
+      if (result?.status == PinServerStatus.ok) await PinAuth.saveLocal(key, pin);
     } catch (_) {
       // Login mode hash lokal sudah berhasil. Pengiriman dapat meminta verifikasi ulang.
     }
   }
 
   Future<String?> _verifyPin({
-    required SharedPreferences prefs,
     required String envKey,
     required String pin,
     required AppConfiguration config,
@@ -105,9 +103,9 @@ class _HomePageState extends State<HomePage> {
     }
     bool accepted;
     if (config.needsServerVerification(envKey)) {
-      final server = await PinAuth.verifyOnServer(prefs, envKey, pin);
+      final server = await PinAuth.verifyOnServer(envKey, pin);
       if (server?.status == PinServerStatus.ok) {
-        await PinAuth.saveLocal(prefs, envKey, pin);
+        await PinAuth.saveLocal(envKey, pin);
         _pinFailures.remove(envKey);
         _pinLockedUntil.remove(envKey);
         return null;
@@ -124,14 +122,14 @@ class _HomePageState extends State<HomePage> {
         if (!config.serverPinCheck) {
           return 'Hubungkan internet untuk verifikasi PIN site ini. Jika PIN belum diatur, hubungi admin.';
         }
-        if (!PinAuth.hasLocal(prefs, envKey)) {
+        if (!PinAuth.hasLocal(envKey)) {
           return 'Hubungkan internet untuk verifikasi PIN pertama kali di perangkat ini.';
         }
-        accepted = PinAuth.matchLocal(prefs, envKey, pin);
+        accepted = PinAuth.matchLocal(envKey, pin);
       }
     } else {
       accepted = sha256.convert(utf8.encode(pin)).toString() == config.hashFor(envKey);
-      if (accepted) unawaited(_tryObtainToken(prefs, envKey, pin));
+      if (accepted) unawaited(_tryObtainToken(envKey, pin));
     }
     if (accepted) {
       _pinFailures.remove(envKey);
@@ -159,7 +157,6 @@ class _HomePageState extends State<HomePage> {
         return;
       }
       final pinKey = site.pinKey;
-      final prefs = await SharedPreferences.getInstance();
       if (!mounted || !pageContext.mounted || ModalRoute.of(pageContext)?.isCurrent != true) return;
       if (!identical(config, _configuration.value)) {
         AppNotifier.info('Konfigurasi baru sudah dimuat. Pilih lokasi kembali.');
@@ -175,7 +172,7 @@ class _HomePageState extends State<HomePage> {
             if (!mounted || !identical(config, _configuration.value)) {
               return 'Konfigurasi berubah. Tutup dialog dan pilih lokasi kembali.';
             }
-            final error = await _verifyPin(prefs: prefs, envKey: pinKey, pin: pin, config: config);
+            final error = await _verifyPin(envKey: pinKey, pin: pin, config: config);
             if (!mounted || !identical(config, _configuration.value)) {
               return 'Konfigurasi berubah. Tutup dialog dan pilih lokasi kembali.';
             }
