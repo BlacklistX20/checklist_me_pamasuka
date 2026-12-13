@@ -147,6 +147,12 @@ class AppsScriptClient {
         // Draf pending tetap dipegang halaman Report dengan ID semula.
       }
     }
+    // Status tidak bisa dipastikan, tetapi server sudah menjawab dengan error
+    // yang jelas (mis. validasi). Tampilkan jawaban itu, jangan pesan umum.
+    // Aman: kirim ulang memakai ID yang sama, server menjawab idempoten.
+    if (original != null && _reply(original)?['status'] == 'error') {
+      return original;
+    }
     throw StateError('Status pengiriman belum terkonfirmasi. Periksa koneksi lalu tekan Kirim ulang.');
   }
 }

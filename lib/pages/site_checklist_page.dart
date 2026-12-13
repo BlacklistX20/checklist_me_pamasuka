@@ -21,6 +21,7 @@ import '../components/site_checklist_card.dart';
 import '../components/floating_pill_tabs.dart';
 import '../components/checklist_photo_button.dart';
 import '../components/checklist_photos.dart';
+import '../components/collage_preview.dart';
 import '../components/checklist_report.dart';
 import '../components/checklist_transfer.dart';
 import '../components/photo_preview.dart';
@@ -53,6 +54,9 @@ class _SiteChecklistPageState extends State<SiteChecklistPage> with WidgetsBindi
   int _tab = 0;
   bool _loading = true, _working = false, _sending = false, _calculating = false;
   bool _openingWhatsApp = false;
+  // True setelah laporan terkirim; foto boleh dihapus. Dikosongkan bila isian,
+  // foto, atau laporan berubah.
+  bool _reportSent = false;
   Timer? _debounce;
   Future<void> _writes = Future<void>.value();
   bool get _busy => _working || _sending;
@@ -153,6 +157,7 @@ class _SiteChecklistPageState extends State<SiteChecklistPage> with WidgetsBindi
         _note = 'Ada laporan tersimpan yang belum selesai dikirim.';
       } else {
         _report = draft['report']?.toString() ?? '';
+        _reportSent = draft['reportSent'] == true;
       }
       final photos = ChecklistPhotos(config, prefs);
       _photos = photos;
@@ -199,6 +204,7 @@ class _SiteChecklistPageState extends State<SiteChecklistPage> with WidgetsBindi
   };
   void _changed(String id) {
     if (_calculating || !mounted) { return; }
+    _reportSent = false;
     if (_controllers[id]?.text != _ocrValues[id]) _ocrValues.remove(id);
     if (id.endsWith('.amp') || id.endsWith('.volt')) {
       for (final r in _config!.items('rectifiers')) {
@@ -230,7 +236,7 @@ class _SiteChecklistPageState extends State<SiteChecklistPage> with WidgetsBindi
   Future<void> _saveDraft() {
     final prefs = _prefs;
     if (prefs == null || _config == null || _loading) { return Future<void>.value(); }
-    final encoded = jsonEncode({'ocrValues': _ocrValues, 'values': _values(), 'independentPanels': true, 'staff': _staff, 'report': _report});
+    final encoded = jsonEncode({'ocrValues': _ocrValues, 'values': _values(), 'independentPanels': true, 'staff': _staff, 'report': _report, 'reportSent': _reportSent});
     // Urutan penulisan tetap, supaya draft lama tidak menimpa perubahan terbaru.
     _writes = _writes.then((_) async {
       if (!await prefs.setString(_draftKey, encoded)) { throw StateError('Draft gagal disimpan.'); }
@@ -269,7 +275,7 @@ class _SiteChecklistPageState extends State<SiteChecklistPage> with WidgetsBindi
       final pending = <String, dynamic>{'reportId': reportId, 'sheetRow': report.row,
         'reportText': report.text, 'attempts': 0, 'formSchema': 3};
       if (!await _prefs!.setString(_pendingKey, jsonEncode(pending))) { throw StateError('Laporan gagal disimpan. Pengiriman dibatalkan.'); }
-      _pending = pending; _report = report.text;
+      _pending = pending; _report = report.text; _reportSent = false;
       await _saveDraft();
       if (mounted) { setState(() {}); }
       _message('Laporan siap. Tekan Kirim Laporan saat siap mengirim.');
@@ -311,6 +317,8 @@ class _SiteChecklistPageState extends State<SiteChecklistPage> with WidgetsBindi
       if (result['status'] == 'success') {
         if (!await _prefs!.remove(_pendingKey)) { throw StateError('Data terkirim tetapi pending belum terhapus; retry menggunakan ID yang sama.'); }
         _pending = null;
+        _reportSent = true;
+        await _saveDraft();
         final warnings = (result['warnings'] as List?) ?? [];
         final unmatched = (result['unmatched'] as List?) ?? [];
         _message('${result['message'] ?? 'Data berhasil dikirim.'}${warnings.isEmpty ? '' : '\n${warnings.join('\n')}'}${unmatched.isEmpty ? '' : '\nKolom tidak cocok: ${unmatched.join(', ')}'}');
@@ -450,6 +458,7 @@ class _SiteChecklistPageState extends State<SiteChecklistPage> with WidgetsBindi
       final previous = _photos!.paths[id];
       await _photos!.capture(id);
       final path = _photos!.paths[id];
+      if (path != previous) { _reportSent = false; }
       final reading = _collageReading(card, id);
       if (mounted && _ocrEnabled && path != null && path != previous && reading != null) {
         await _readPhoto(reading.$1, reading.$2, path);
@@ -460,8 +469,32 @@ class _SiteChecklistPageState extends State<SiteChecklistPage> with WidgetsBindi
   Future<void> _collage(Map<String, dynamic> c) async {
     if (_busy) { return; }
     setState(() => _working = true);
-    try { await _photos!.saveCollage(c); _message('${c['name']} disimpan ke galeri.'); }
-    catch (e) { _message(e.toString()); }
+    try {
+      final bytes = await _photos!.renderCollage(c);
+      if (!mounted) { return; }
+      // Foto hanya dihapus bila laporan sudah terkirim; sebelum itu foto wajib
+      // masih dibutuhkan untuk Generate Laporan.
+      final deleteAfter = _reportSent;
+      final download = await showCollagePreview(context,
+          title: c['name'] as String, bytes: bytes,
+          note: deleteAfter ? 'Laporan sudah terkirim. Foto penyusun kolase ini akan dihapus dari aplikasi setelah diunduh.' : null);
+      if (!download || !mounted) { return; }
+      await _photos!.saveCollageBytes(bytes, c);
+      if (!deleteAfter) { _message('${c['name']} disimpan ke galeri.'); return; }
+      try {
+        await _photos!.removeMany(List<String>.from(c['photoIds'] as List));
+        _message('${c['name']} disimpan ke galeri. Fotonya dihapus dari aplikasi.');
+      } catch (e) { _message('${c['name']} disimpan ke galeri, tetapi foto gagal dihapus: $e'); }
+    } catch (e) { _message(e.toString()); }
+    finally { if (mounted) { setState(() => _working = false); } }
+  }
+  Future<void> _deletePhotos() async {
+    if (_busy || !_reportSent) { return; }
+    if (!await _confirm('Hapus semua foto?', 'Semua foto checklist dihapus dari aplikasi. Unduh kolase ke galeri dulu bila masih dibutuhkan. Isian angka tidak ikut dihapus.')) { return; }
+    if (!mounted) { return; }
+    setState(() => _working = true);
+    try { await _photos!.clear(); _message('Semua foto dihapus dari aplikasi.'); }
+    catch (e) { _message('Foto gagal dihapus: $e'); }
     finally { if (mounted) { setState(() => _working = false); } }
   }
   Future<void> _discardPending() async {
@@ -478,6 +511,7 @@ class _SiteChecklistPageState extends State<SiteChecklistPage> with WidgetsBindi
     _selections.clear(); _staff = List<String?>.filled(_config!.staffCount, null);
     _calculating = false;
     await _photos!.clear();
+    _reportSent = false;
     if (_pending == null) { _report = ''; }
     await _saveDraft();
     if (mounted) { setState(() {}); }
@@ -719,9 +753,17 @@ class _SiteChecklistPageState extends State<SiteChecklistPage> with WidgetsBindi
         const SizedBox(height: 12),
       ],
       _staffCard(config.names),
-      SectionCard(title: 'Kolase Foto', child: Wrap(spacing: 8, children: [
-        for (final c in config.items('collages')) OutlinedButton.icon(onPressed: _busy ? null : () => _collage(c),
-            icon: const Icon(Icons.grid_view), label: Text(c['name'] as String)),
+      SectionCard(title: 'Kolase Foto', child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Wrap(spacing: 8, children: [
+          for (final c in config.items('collages')) OutlinedButton.icon(onPressed: _busy ? null : () => _collage(c),
+              icon: const Icon(Icons.grid_view), label: Text(c['name'] as String)),
+        ]),
+        const SizedBox(height: 8),
+        OutlinedButton.icon(
+            onPressed: _busy || !_reportSent || !(_photos?.hasAny ?? false) ? null : _deletePhotos,
+            icon: const Icon(Icons.delete_outline), label: const Text('Hapus Foto')),
+        if (!_reportSent) Text('Hapus Foto aktif setelah laporan terkirim.',
+            style: TextStyle(fontSize: 11, color: Colors.grey.shade600)),
       ])),
       if (_pending == null && check.errors.isNotEmpty)
         Text('Generate terkunci. ${check.errors.first}'),

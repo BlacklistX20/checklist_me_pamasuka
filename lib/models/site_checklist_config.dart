@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:math' as math;
 
+import '../components/number_utils.dart';
+
 /// Konfigurasi satu site. ID dipakai sebagai identitas draft, bukan nama tampilan.
 class SiteChecklistConfig {
   final Map<String, dynamic> json;
@@ -124,7 +126,7 @@ class SiteChecklistConfig {
           if (card.tank == null) errors.add('$label: wajib diisi.');
           continue;
         }
-        final n = double.tryParse(raw.trim().replaceAll(',', '.'));
+        final n = NumberUtils.parseDecimal(raw);
         if (n == null || !n.isFinite || n < 0) {
           errors.add('$label: angka tidak valid.');
           continue;

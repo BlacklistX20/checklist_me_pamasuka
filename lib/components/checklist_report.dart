@@ -1,4 +1,5 @@
 import '../models/site_checklist_config.dart';
+import 'number_utils.dart';
 
 class FuelSummary {
   final double totalLiters;
@@ -62,7 +63,7 @@ class ChecklistReport {
   final Map<String, dynamic> row;
   ChecklistReport(this.text, this.row);
 
-  static double? number(String? value) => double.tryParse((value ?? '').replaceAll(',', '.'));
+  static double? number(String? value) => NumberUtils.parseDecimal(value ?? '');
   static String display(num n) => n == n.roundToDouble() ? n.toInt().toString() : n.toStringAsFixed(2).replaceFirst(RegExp(r'0+$'), '').replaceFirst(RegExp(r'\.$'), '');
 
   static ChecklistReport build(SiteChecklistConfig config, Map<String, String> values, List<String?> staff, DateTime utc, String reportId) {
@@ -263,9 +264,9 @@ class ChecklistReport {
         final prefix = '${key == 'ups' ? 'UPS' : 'Rect'} ${(i + 1).toString().padLeft(2, '0')}';
         final mapping = key == 'ups'
             ? {'status':'Status','kw':'Load kW','kva':'Load kVA','occ':'Occupancy (%)',
-               'volt':'Batt Voltage','runtime':'Runtime',
-               for (final p in ['R','S','T']) 'v$p':'Output $p (V)',
-               for (final p in ['R','S','T']) 'a$p':'Arus $p (A)'}
+          'volt':'Batt Voltage','runtime':'Runtime',
+          for (final p in ['R','S','T']) 'v$p':'Output $p (V)',
+          for (final p in ['R','S','T']) 'a$p':'Arus $p (A)'}
             : {'status':'Status','kw':'Load kW','amp':'Load Ampere','volt':'Voltage','occ':'Load Occupancy (%)'};
         final off = values['$id.status'] == 'OFF';
         for (final e in mapping.entries) {

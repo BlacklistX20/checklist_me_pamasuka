@@ -1,33 +1,31 @@
 class NumberUtils {
   NumberUtils._();
 
-  /// Parse angka desimal biasa (tinggi sounding, suhu, volt, dll).
-  /// Titik DAN koma dianggap desimal, sehingga "12.5" dan "12,5" sama-sama 12.5.
-  /// Jika terdapat dua jenis pemisah ("1.234,5"), pemisah terakhir dianggap desimal.
-  /// Jika pemisah yang sama muncul lebih dari sekali ("1.234.567"), dianggap ribuan.
+  static final RegExp _plainNumber = RegExp(r'^(\d+[.,]?\d*|[.,]\d+)$');
+
+  /// Satu-satunya aturan baca angka isian teknisi:
+  /// tanpa pemisah = bilangan bulat ("12345" -> 12345);
+  /// satu titik ATAU satu koma = desimal ("12.345" dan "12,345" -> 12.345,
+  /// "12,5" dan "12.5" -> 12.5). Tidak ada pemisah ribuan.
+  /// Selain itu (dua pemisah, huruf, tanda minus, notasi ilmiah) -> null.
   static double? parseDecimal(String raw) {
     final s = raw.trim();
-    if (s.isEmpty) return null;
+    if (!_plainNumber.hasMatch(s)) return null;
 
-    final lastDot = s.lastIndexOf('.');
-    final lastComma = s.lastIndexOf(',');
-    if (lastDot == -1 && lastComma == -1) return double.tryParse(s);
+    final normalized = s.replaceFirst(',', '.');
+    final dot = normalized.indexOf('.');
+    if (dot == -1) return double.tryParse(normalized);
 
-    final decIdx = lastDot > lastComma ? lastDot : lastComma;
-    final decChar = s[decIdx];
-
-    if (decChar.allMatches(s).length > 1) {
-      return double.tryParse(s.replaceAll(RegExp(r'[.,]'), ''));
-    }
-
-    final intPart = s.substring(0, decIdx).replaceAll(RegExp(r'[.,]'), '');
-    final fracPart = s.substring(decIdx + 1);
+    final intPart = normalized.substring(0, dot);
+    final fracPart = normalized.substring(dot + 1);
     return double.tryParse(
       '${intPart.isEmpty ? '0' : intPart}.${fracPart.isEmpty ? '0' : fracPart}',
     );
   }
 
-  /// Parse nilai liter: titik = pemisah ribuan ("11.662"), koma = desimal.
+  /// HANYA untuk data lama: draf versi lama menyimpan liter dengan titik
+  /// sebagai pemisah ribuan ("11.662") dan koma sebagai desimal.
+  /// Jangan dipakai untuk isian baru; gunakan [parseDecimal].
   static double? parseLiter(String raw) {
     final s = raw.trim();
     if (s.isEmpty) return null;
@@ -38,7 +36,7 @@ class NumberUtils {
   static String formatThousands(int value) {
     return value.toString().replaceAllMapped(
       RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
-      (Match m) => '${m[1]}.',
+          (Match m) => '${m[1]}.',
     );
   }
 }

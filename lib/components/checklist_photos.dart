@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
@@ -55,7 +56,7 @@ class ChecklistPhotos {
   Future<void> _accept(String id, XFile photo) async {
     final target = '${photo.path}_checklist_${DateTime.now().microsecondsSinceEpoch}.jpg';
     final compressed = await FlutterImageCompress.compressAndGetFile(photo.path, target,
-      minWidth: 1280, minHeight: 1280, quality: 75);
+        minWidth: 1280, minHeight: 1280, quality: 75);
     final old = paths[id];
     paths[id] = compressed?.path ?? photo.path;
     await _save();
@@ -65,11 +66,35 @@ class ChecklistPhotos {
   void _delete(String path) {
     try { if (File(path).existsSync()) { File(path).deleteSync(); } } catch (_) { /* Cache mungkin sudah dihapus OS. */ }
   }
-  Future<void> clear() async {
-    // Kosongkan referensi dahulu; jangan menghapus foto lama yang juga dipakai versi app sebelumnya.
-    paths.clear();
-    await _save();
+  /// Path foto yang masih dirujuk catatan versi lama (hanya Sudiang). File itu
+  /// tidak boleh dihapus karena versi app sebelumnya masih bisa memakainya.
+  Set<String> _legacyPaths() {
+    final raw = prefs.getString('ttc_sudiang_photos');
+    if (raw == null) { return {}; }
+    try {
+      final data = jsonDecode(raw);
+      return data is Map ? data.values.whereType<String>().toSet() : {};
+    } catch (_) {
+      return {};
+    }
   }
+
+  /// Menghapus foto [ids] (referensi dan file). Id yang tidak ada diabaikan.
+  Future<void> removeMany(Iterable<String> ids) async {
+    final old = <String>[];
+    for (final id in ids.toList()) {
+      final path = paths.remove(id);
+      if (path != null) { old.add(path); }
+    }
+    // Referensi dicatat dahulu; bila gagal dicatat, tidak ada file yang dihapus.
+    await _save();
+    final legacy = _legacyPaths();
+    for (final path in old) {
+      if (!legacy.contains(path)) { _delete(path); }
+    }
+  }
+
+  Future<void> clear() => removeMany(paths.keys);
 
   /// Urutan sel: kiri-ke-kanan, kemudian baris berikutnya.
   static List<Rect> cells(String template) {
@@ -83,7 +108,8 @@ class ChecklistPhotos {
         Rect.fromLTWH(col / rows[r], r / rows.length, 1 / rows[r], 1 / rows.length)];
   }
 
-  Future<void> saveCollage(Map<String, dynamic> collage) async {
+  /// Merender kolase menjadi JPEG untuk pratinjau; belum disimpan ke galeri.
+  Future<Uint8List> renderCollage(Map<String, dynamic> collage) async {
     final ids = List<String>.from(collage['photoIds'] as List);
     if (ids.any((id) => !has(id))) { throw StateError('Lengkapi semua foto kolase terlebih dahulu.'); }
     final images = <ui.Image>[];
@@ -106,10 +132,10 @@ class ChecklistPhotos {
         final scale = math.min(rect.width / img.width, (rect.height - 44) / img.height);
         final w = img.width * scale; final h = img.height * scale;
         canvas.drawImageRect(img, Rect.fromLTWH(0, 0, img.width.toDouble(), img.height.toDouble()),
-          Rect.fromLTWH(rect.left + (rect.width - w) / 2, rect.top + (rect.height - 44 - h) / 2, w, h), Paint());
+            Rect.fromLTWH(rect.left + (rect.width - w) / 2, rect.top + (rect.height - 44 - h) / 2, w, h), Paint());
         final label = config.items('photos').firstWhere((p) => p['id'] == ids[i])['label'] as String;
         final text = TextPainter(text: TextSpan(text: label, style: const TextStyle(color: Colors.white, fontSize: 22)),
-          textDirection: TextDirection.ltr, maxLines: 1, ellipsis: '…')..layout(maxWidth: rect.width - 16);
+            textDirection: TextDirection.ltr, maxLines: 1, ellipsis: '…')..layout(maxWidth: rect.width - 16);
         text.paint(canvas, Offset(rect.left + 8, rect.bottom - 36));
         text.dispose();
       }
@@ -117,13 +143,19 @@ class ChecklistPhotos {
       rendered = await picture.toImage(width, height);
       final png = await rendered.toByteData(format: ui.ImageByteFormat.png);
       if (png == null) { throw StateError('Gagal merender kolase.'); }
-      final bytes = await FlutterImageCompress.compressWithList(png.buffer.asUint8List(),
-        minWidth: width, minHeight: height, quality: 90, format: CompressFormat.jpeg);
-      if (!await Gal.hasAccess() && !await Gal.requestAccess()) { throw StateError('Izin galeri ditolak.'); }
-      await Gal.putImageBytes(bytes, name: 'Checklist_${config.id}_${collage['id']}_${DateTime.now().millisecondsSinceEpoch}');
+      return await FlutterImageCompress.compressWithList(png.buffer.asUint8List(),
+          minWidth: width, minHeight: height, quality: 90, format: CompressFormat.jpeg);
     } finally {
       rendered?.dispose(); picture?.dispose();
       for (final image in images) { image.dispose(); }
     }
   }
+
+  /// Menyimpan hasil [renderCollage] ke galeri.
+  Future<void> saveCollageBytes(Uint8List bytes, Map<String, dynamic> collage) async {
+    if (!await Gal.hasAccess() && !await Gal.requestAccess()) { throw StateError('Izin galeri ditolak.'); }
+    await Gal.putImageBytes(bytes, name: 'Checklist_${config.id}_${collage['id']}_${DateTime.now().millisecondsSinceEpoch}');
+  }
+
+  bool get hasAny => paths.keys.any(has);
 }
