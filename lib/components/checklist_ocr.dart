@@ -9,6 +9,9 @@ import 'package:http/http.dart' as http;
 import '../models/site_checklist_config.dart';
 import 'apps_script_client.dart';
 
+/// Pilihan pengguna di jendela hasil OCR.
+enum OcrReviewAction { apply, retake }
+
 class ChecklistOcrError implements Exception {
   final String message;
   final bool requiresPin;
@@ -112,66 +115,81 @@ class ChecklistOcr {
     return (model: model, values: values);
   }
 
-  static Future<Set<String>?> review(
+  /// Menampilkan hasil baca OCR berdampingan dengan nilai kolom sebelumnya.
+  /// Mengembalikan [OcrReviewAction.apply] (isi semua kolom), [OcrReviewAction.retake]
+  /// (ambil foto ulang), atau null bila jendela ditutup tanpa memilih.
+  static Future<OcrReviewAction?> review(
       BuildContext context,
-      String path,
-      String model,
       Map<ChecklistFieldSpec, String> readings,
       Map<String, String> current,
       ) {
-    final selected = <String>{
-      for (final field in readings.keys)
-        if ((current[field.id] ?? '').isEmpty) field.id,
-    };
-
-    return showDialog<Set<String>>(
+    return showDialog<OcrReviewAction>(
       context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (context, update) => AlertDialog(
-          title: const Text('Periksa hasil OCR'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Image.file(File(path), height: 160, fit: BoxFit.contain),
-                Text(model, style: Theme.of(context).textTheme.bodySmall),
-                for (final entry in readings.entries)
-                  CheckboxListTile(
-                    contentPadding: EdgeInsets.zero,
-                    value: selected.contains(entry.key.id),
-                    title: Text(
-                      '${entry.key.label}: ${entry.value} ${entry.key.unit}',
-                    ),
-                    subtitle: (current[entry.key.id] ?? '').isEmpty
-                        ? null
-                        : Text('Saat ini: ${current[entry.key.id]}'),
-                    onChanged: (checked) {
-                      update(() {
-                        if (checked == true) {
-                          selected.add(entry.key.id);
-                        } else {
-                          selected.remove(entry.key.id);
-                        }
-                      });
-                    },
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Hasil OCR'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Padding(
+                padding: EdgeInsets.only(bottom: 6),
+                child: Row(
+                  children: [
+                    Expanded(flex: 5, child: Text('Kolom', style: _headStyle)),
+                    Expanded(flex: 3, child: Text('Sebelumnya', style: _headStyle)),
+                    Expanded(flex: 3, child: Text('Hasil OCR', style: _headStyle)),
+                  ],
+                ),
+              ),
+              const Divider(height: 1),
+              for (final entry in readings.entries)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        flex: 5,
+                        child: Text(entry.key.label, style: const TextStyle(fontSize: 12.5)),
+                      ),
+                      Expanded(
+                        flex: 3,
+                        child: Text(
+                          _previous(current[entry.key.id]),
+                          style: const TextStyle(fontSize: 12.5, color: Colors.black54),
+                        ),
+                      ),
+                      Expanded(
+                        flex: 3,
+                        child: Text(
+                          '${entry.value} ${entry.key.unit}'.trim(),
+                          style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
+                        ),
+                      ),
+                    ],
                   ),
-              ],
-            ),
+                ),
+            ],
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('Batal'),
-            ),
-            FilledButton(
-              onPressed: selected.isEmpty
-                  ? null
-                  : () => Navigator.pop(dialogContext, selected),
-              child: const Text('Terapkan'),
-            ),
-          ],
         ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, OcrReviewAction.retake),
+            child: const Text('Ambil ulang'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, OcrReviewAction.apply),
+            child: const Text('Terapkan'),
+          ),
+        ],
       ),
     );
   }
+
+  static const TextStyle _headStyle =
+  TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Colors.black54);
+
+  static String _previous(String? value) =>
+      (value == null || value.trim().isEmpty) ? '–' : value;
 }

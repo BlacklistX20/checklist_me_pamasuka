@@ -50,15 +50,14 @@ class SiteChecklistCard extends StatelessWidget {
     }
     final calculated = autoCalculated && (f.id.endsWith('.kw') || f.id.endsWith('.occ'));
     final input = UnitInputField(label: f.label, controller: controllers[f.id]!,
-        unit: f.unit, enabled: !f.readOnly, maxValue: f.max);
+        unit: f.unit, enabled: !f.readOnly, maxValue: f.max,
+        ocrFilled: ocrValues.containsKey(f.id));
     if (calculated) {
       return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         input, const Text('Otomatis • bisa diedit', style: TextStyle(fontSize: 10)),
       ]);
     }
-    return DecoratedBox(decoration: BoxDecoration(borderRadius: BorderRadius.circular(7),
-        border: ocrValues.containsKey(f.id) ? Border.all(color: Colors.green, width: 1.5) : null),
-        child: Padding(padding: const EdgeInsets.all(2), child: input));
+    return Padding(padding: const EdgeInsets.all(2), child: input);
   }
 
   @override

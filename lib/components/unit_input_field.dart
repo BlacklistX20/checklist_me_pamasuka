@@ -19,6 +19,10 @@ class UnitInputField extends StatefulWidget {
   final bool enabled;
   final bool isError;
 
+  /// Kolom ini diisi dari hasil OCR: hanya batas kolom input yang berwarna hijau
+  /// (judul dan area sekitarnya tidak berubah). Kalah oleh status error.
+  final bool ocrFilled;
+
   /// Batas atas nilai (mis. 100 untuk persen/RH, 1 untuk Cos Phi). Jika dilampaui, kolom
   /// otomatis berwarna merah seperti error. Tidak memblokir pengetikan.
   final double? maxValue;
@@ -32,6 +36,7 @@ class UnitInputField extends StatefulWidget {
     required this.unit,
     this.enabled = true,
     this.isError = false,
+    this.ocrFilled = false,
     this.maxValue,
     this.keyboardType = const TextInputType.numberWithOptions(decimal: true),
     this.onChanged,
@@ -105,8 +110,10 @@ class _UnitInputFieldState extends State<UnitInputField> {
                   color: hasError ? Colors.red.shade50 : (widget.enabled ? Colors.white : Colors.grey.shade100),
                   borderRadius: BorderRadius.circular(7),
                   border: Border.all(
-                    color: hasError ? Colors.red : Colors.grey.shade300,
-                    width: hasError ? 1.5 : 1.0,
+                    color: hasError
+                        ? Colors.red
+                        : (widget.ocrFilled ? Colors.green : Colors.grey.shade300),
+                    width: (hasError || widget.ocrFilled) ? 1.5 : 1.0,
                   ),
                 ),
                 child: IntrinsicHeight(

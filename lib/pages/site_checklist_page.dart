@@ -375,61 +375,71 @@ class _SiteChecklistPageState extends State<SiteChecklistPage> with WidgetsBindi
     return null;
   }
 
-  Future<void> _readPhoto(String kind, String prefix, String path, {bool allowPinRetry = true}) async {
+  /// Membaca foto lewat OCR. Mengembalikan true bila pengguna memilih "Ambil ulang".
+  Future<bool> _readPhoto(String kind, String prefix, String path, {bool allowPinRetry = true}) async {
     try {
       var token = PinAuth.getToken(widget.siteId);
       if (token == null || token.isEmpty) {
-        if (!await _reauthenticate() || !mounted) return;
+        if (!await _reauthenticate() || !mounted) return false;
         token = PinAuth.getToken(widget.siteId);
       }
       final result = await ChecklistOcr.read(url: _url, siteName: widget.siteName,
           siteId: widget.siteId, token: token ?? '', kind: kind, path: path);
-      if (!mounted) return;
+      if (!mounted) return false;
       final readings = <ChecklistFieldSpec, String>{};
       for (final f in _config!.fields.where((f) => f.id.startsWith('$prefix.'))) {
         final value = result.values[f.id.substring(prefix.length + 1)];
         if (value != null && !f.readOnly && f.options.isEmpty) readings[f] = value.toString();
       }
       if (readings.isEmpty) throw const ChecklistOcrError('Tidak ada angka yang cocok dengan kolom perangkat.');
-      final selected = await ChecklistOcr.review(context, path, result.model, readings, _values());
-      if (!mounted || selected == null) return;
-      if (const {'rect', 'output', 'battery'}.contains(kind) && _selections['$prefix.status'] == 'OFF') return;
-      for (final e in readings.entries.where((e) => selected.contains(e.key.id))) {
+      final action = await ChecklistOcr.review(context, readings, _values());
+      if (!mounted || action == null) return false;
+      if (action == OcrReviewAction.retake) return true;
+      if (const {'rect', 'output', 'battery'}.contains(kind) && _selections['$prefix.status'] == 'OFF') return false;
+      for (final e in readings.entries) {
         _controllers[e.key.id]!.text = e.value;
         _ocrValues[e.key.id] = e.value;
       }
       setState(() {});
       await _saveDraft();
+      return false;
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted) return false;
       if (e is ChecklistOcrError && e.requiresPin && allowPinRetry) {
         if (await _reauthenticate() && mounted) {
-          await _readPhoto(kind, prefix, path, allowPinRetry: false);
-          return;
+          return await _readPhoto(kind, prefix, path, allowPinRetry: false);
         }
-        if (!mounted) return;
+        if (!mounted) return false;
       }
       final msg = e is ChecklistOcrError ? e.message : 'Foto gagal diproses. Periksa koneksi dan coba lagi.';
       _message(msg);
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+      return false;
     }
   }
 
   Future<void> _temporaryPhoto(String kind, String id) async {
     if (_busy || !_ocrEnabled) return;
     setState(() => _working = true);
-    File? temporary;
     try {
-      final file = await ImagePicker().pickImage(source: ImageSource.camera);
-      if (file == null) return;
-      temporary = File(file.path);
-      if (mounted) await _readPhoto(kind, id, file.path);
+      var again = true;
+      while (again && mounted) {
+        again = false;
+        File? temporary;
+        try {
+          final file = await ImagePicker().pickImage(source: ImageSource.camera);
+          if (file == null) return;
+          temporary = File(file.path);
+          if (mounted) again = await _readPhoto(kind, id, file.path);
+        } finally {
+          try { if (temporary != null && await temporary.exists()) await temporary.delete(); } on FileSystemException {
+            if (mounted) _message('Pembersihan foto sementara gagal.');
+          }
+        }
+      }
     } catch (_) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Kamera OCR gagal dibuka. Periksa izin kamera.')));
     } finally {
-      try { if (temporary != null && await temporary.exists()) await temporary.delete(); } on FileSystemException {
-        if (mounted) _message('Pembersihan foto sementara gagal.');
-      }
       if (mounted) setState(() => _working = false);
     }
   }
@@ -455,13 +465,17 @@ class _SiteChecklistPageState extends State<SiteChecklistPage> with WidgetsBindi
         final retake = await showPhotoPreview(context, title: photo['label'] as String, path: _photos!.paths[id]!);
         if (!retake || !mounted) { return; }
       }
-      final previous = _photos!.paths[id];
-      await _photos!.capture(id);
-      final path = _photos!.paths[id];
-      if (path != previous) { _reportSent = false; }
-      final reading = _collageReading(card, id);
-      if (mounted && _ocrEnabled && path != null && path != previous && reading != null) {
-        await _readPhoto(reading.$1, reading.$2, path);
+      var again = true;
+      while (again && mounted) {
+        again = false;
+        final previous = _photos!.paths[id];
+        await _photos!.capture(id);
+        final path = _photos!.paths[id];
+        if (path != previous) { _reportSent = false; }
+        final reading = _collageReading(card, id);
+        if (mounted && _ocrEnabled && path != null && path != previous && reading != null) {
+          again = await _readPhoto(reading.$1, reading.$2, path);
+        }
       }
     } catch (e) { _message('Kamera gagal: $e'); }
     finally { if (mounted) { setState(() => _working = false); } }
