@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:forui/forui.dart';
 
 /// Menampilkan pratinjau foto yang sudah diambil (bisa di-zoom). Mengembalikan true
 /// jika pengguna memilih "Ambil Ulang".
@@ -23,7 +24,6 @@ class _PhotoPreviewSheet extends StatelessWidget {
   final String path;
   const _PhotoPreviewSheet({required this.title, required this.path});
 
-  static const Color _primaryRed = Color(0xFFE71E26);
 
   @override
   Widget build(BuildContext context) {
@@ -75,23 +75,19 @@ class _PhotoPreviewSheet extends StatelessWidget {
             Row(
               children: [
                 Expanded(
-                  child: OutlinedButton(
-                    onPressed: () => Navigator.of(context).pop(false),
-                    style: OutlinedButton.styleFrom(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8))),
+                  child: FButton(
+                    variant: FButtonVariant.outline,
+                    onPress: () => Navigator.of(context).pop(false),
                     child: const Text('Tutup'),
                   ),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
                   flex: 2,
-                  child: ElevatedButton.icon(
-                    onPressed: () => Navigator.of(context).pop(true),
-                    icon: const Icon(Icons.camera_alt_outlined, size: 18, color: Colors.white),
-                    label: const Text('Ambil Ulang', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: _primaryRed,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                    ),
+                  child: FButton(
+                    onPress: () => Navigator.of(context).pop(true),
+                    prefix: const Icon(Icons.camera_alt_outlined, size: 18),
+                    child: const Text('Ambil Ulang'),
                   ),
                 ),
               ],

@@ -1,18 +1,21 @@
+import 'package:checklist_me_pamasuka/components/app_theme.dart';
 import 'package:checklist_me_pamasuka/components/checklist_ocr.dart';
 import 'package:checklist_me_pamasuka/models/site_checklist_config.dart';
 import 'package:flutter/material.dart';
+import 'package:forui/forui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const _kw = ChecklistFieldSpec('rect1.kw', 'Beban Rectifier', 'kW', 'Rect 01 Load kW');
 const _amp = ChecklistFieldSpec('rect1.amp', 'Arus Rectifier', 'A', 'Rect 01 Load A');
 
 Future<void> _open(
-  WidgetTester tester,
-  void Function(OcrReviewAction?) onResult, {
-  Map<String, String> current = const {},
-}) async {
+    WidgetTester tester,
+    void Function(OcrReviewAction?) onResult, {
+      Map<String, String> current = const {},
+    }) async {
   await tester.pumpWidget(
     MaterialApp(
+      builder: (context, child) => FTheme(data: AppTheme.forui, child: child!),
       home: Builder(
         builder: (context) => Scaffold(
           body: Center(

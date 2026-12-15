@@ -11,6 +11,7 @@ import '../components/pin_auth.dart';
 import '../models/region_catalog.dart';
 import 'site_selection_page.dart';
 import 'site_checklist_page.dart';
+import '../components/app_version_label.dart';
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
@@ -300,6 +301,8 @@ class _HomePageState extends State<HomePage> {
               subtitle: '${region.sites.length} lokasi TTC',
               onTap: () => _openRegion(region),
             ),
+          const SizedBox(height: 24),
+          const AppVersionLabel(),
         ],
       ),
     );

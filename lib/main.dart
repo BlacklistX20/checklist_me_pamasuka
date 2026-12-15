@@ -10,6 +10,11 @@ import 'components/pin_auth.dart';
 import 'components/secret_store.dart';
 import 'pages/home_page.dart';
 
+// Batas skala font sistem. Mengikuti pengaturan font pengguna, tetapi dibatasi agar
+// tata letak form padat tidak pecah.
+const double _minTextScale = 0.85;
+const double _maxTextScale = 1.5;
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
@@ -104,8 +109,8 @@ class ChecklistGedungApp extends StatelessWidget {
         return MediaQuery(
           data: mq.copyWith(
             textScaler: mq.textScaler.clamp(
-              minScaleFactor: 1.0,
-              maxScaleFactor: 1.3,
+              minScaleFactor: _minTextScale,
+              maxScaleFactor: _maxTextScale,
             ),
           ),
           child: FTheme(

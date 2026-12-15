@@ -13,6 +13,8 @@ import 'package:url_launcher/url_launcher.dart';
 import '../models/region_catalog.dart' show configObject;
 import '../models/site_checklist_config.dart';
 import '../components/app_config_repository.dart';
+import '../components/app_dialog.dart';
+import '../components/app_notifier.dart';
 import '../components/apps_script_client.dart';
 import '../components/pin_auth.dart';
 import '../components/number_utils.dart';
@@ -50,7 +52,7 @@ class _SiteChecklistPageState extends State<SiteChecklistPage> with WidgetsBindi
   final Map<String, String> _selections = {};
   List<String?> _staff = [];
   Map<String, dynamic>? _pending;
-  String _error = '', _note = '', _report = '';
+  String _error = '', _report = '';
   int _tab = 0;
   bool _loading = true, _working = false, _sending = false, _calculating = false;
   bool _openingWhatsApp = false;
@@ -154,14 +156,14 @@ class _SiteChecklistPageState extends State<SiteChecklistPage> with WidgetsBindi
       if (pendingRaw != null) {
         _pending = SiteChecklistConfig.map(jsonDecode(pendingRaw));
         _report = _pending!['reportText']?.toString() ?? '';
-        _note = 'Ada laporan tersimpan yang belum selesai dikirim.';
+        _message('Ada laporan tersimpan yang belum selesai dikirim.', type: NoticeType.warning, duration: const Duration(seconds: 8));
       } else {
         _report = draft['report']?.toString() ?? '';
         _reportSent = draft['reportSent'] == true;
       }
       final photos = ChecklistPhotos(config, prefs);
       _photos = photos;
-      try { await photos.restore(); } catch (e) { _note = 'Pemulihan foto: $e'; }
+      try { await photos.restore(); } catch (e) { _message('Pemulihan foto: $e', type: NoticeType.error); }
       if (!mounted) { return; }
       for (final f in config.fields.where((f) => !f.readOnly && f.options.isEmpty)) {
         final controller = _controllers[f.id]!;
@@ -241,20 +243,39 @@ class _SiteChecklistPageState extends State<SiteChecklistPage> with WidgetsBindi
     _writes = _writes.then((_) async {
       if (!await prefs.setString(_draftKey, encoded)) { throw StateError('Draft gagal disimpan.'); }
     }).catchError((Object e) {
-      if (mounted) { setState(() => _note = e.toString()); }
+      _message(e.toString(), type: NoticeType.error);
     });
     return _writes;
   }
   Future<bool> _confirm(String title, String body) async {
     if (!mounted) { return false; }
-    return await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
-      title: Text(title), content: SingleChildScrollView(child: Text(body)), actions: [
-      TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
-      FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Lanjutkan')),
-    ],
-    )) ?? false;
+    return await showFDialog<bool>(
+      context: context,
+      builder: (dialogContext, style, animation) => AppDialog(
+        style: style,
+        animation: animation,
+        title: Text(title),
+        body: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(dialogContext).height * 0.45),
+          child: SingleChildScrollView(child: Text(body)),
+        ),
+        actions: [
+          FButton(onPress: () => Navigator.of(dialogContext).pop(true), child: const Text('Lanjutkan')),
+          FButton(
+            variant: FButtonVariant.outline,
+            onPress: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Batal'),
+          ),
+        ],
+      ),
+    ) ?? false;
   }
-  void _message(String message) { if (mounted) { setState(() => _note = message); } }
+
+  /// Pemberitahuan di atas layar (ketuk untuk menutup, hilang sendiri). Tidak butuh
+  /// BuildContext, jadi tetap tampil bila halaman sudah ditutup.
+  void _message(String message, {NoticeType type = NoticeType.info, Duration? duration}) {
+    AppNotifier.show(message, type: type, duration: duration);
+  }
 
   Future<void> _generate() async {
     if (_busy || _pending != null) { return; }
@@ -278,8 +299,8 @@ class _SiteChecklistPageState extends State<SiteChecklistPage> with WidgetsBindi
       _pending = pending; _report = report.text; _reportSent = false;
       await _saveDraft();
       if (mounted) { setState(() {}); }
-      _message('Laporan siap. Tekan Kirim Laporan saat siap mengirim.');
-    } catch (e) { _message(e.toString()); }
+      _message('Laporan siap. Tekan Kirim Laporan saat siap mengirim.', type: NoticeType.success);
+    } catch (e) { _message(e.toString(), type: NoticeType.error); }
     finally { if (mounted) { setState(() => _working = false); } }
   }
 
@@ -321,12 +342,15 @@ class _SiteChecklistPageState extends State<SiteChecklistPage> with WidgetsBindi
         await _saveDraft();
         final warnings = (result['warnings'] as List?) ?? [];
         final unmatched = (result['unmatched'] as List?) ?? [];
-        _message('${result['message'] ?? 'Data berhasil dikirim.'}${warnings.isEmpty ? '' : '\n${warnings.join('\n')}'}${unmatched.isEmpty ? '' : '\nKolom tidak cocok: ${unmatched.join(', ')}'}');
+        final hasNotes = warnings.isNotEmpty || unmatched.isNotEmpty;
+        _message('${result['message'] ?? 'Data berhasil dikirim.'}${warnings.isEmpty ? '' : '\n${warnings.join('\n')}'}${unmatched.isEmpty ? '' : '\nKolom tidak cocok: ${unmatched.join(', ')}'}',
+            type: hasNotes ? NoticeType.warning : NoticeType.success,
+            duration: hasNotes ? const Duration(seconds: 15) : null);
       } else {
         auth = result['code'] == 'auth_required';
-        _message('${result['message'] ?? 'Pengiriman ditolak.'}\nLaporan tetap tersimpan.');
+        _message('${result['message'] ?? 'Pengiriman ditolak.'}\nLaporan tetap tersimpan.', type: NoticeType.error, duration: const Duration(seconds: 8));
       }
-    } catch (e) { _message('Pengiriman belum selesai: $e\nGunakan Kirim ulang; ID laporan tetap sama.'); }
+    } catch (e) { _message('Pengiriman belum selesai: $e\nGunakan Kirim ulang; ID laporan tetap sama.', type: NoticeType.error, duration: const Duration(seconds: 8)); }
     finally { if (mounted) { setState(() => _sending = false); } else { _sending = false; } }
     if (auth && allowReauth && mounted && await _reauthenticate()) { await _send(allowReauth: false); }
   }
@@ -412,8 +436,7 @@ class _SiteChecklistPageState extends State<SiteChecklistPage> with WidgetsBindi
         if (!mounted) return false;
       }
       final msg = e is ChecklistOcrError ? e.message : 'Foto gagal diproses. Periksa koneksi dan coba lagi.';
-      _message(msg);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+      _message(msg, type: NoticeType.error);
       return false;
     }
   }
@@ -433,12 +456,12 @@ class _SiteChecklistPageState extends State<SiteChecklistPage> with WidgetsBindi
           if (mounted) again = await _readPhoto(kind, id, file.path);
         } finally {
           try { if (temporary != null && await temporary.exists()) await temporary.delete(); } on FileSystemException {
-            if (mounted) _message('Pembersihan foto sementara gagal.');
+            if (mounted) _message('Pembersihan foto sementara gagal.', type: NoticeType.warning);
           }
         }
       }
     } catch (_) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Kamera OCR gagal dibuka. Periksa izin kamera.')));
+      if (mounted) _message('Kamera OCR gagal dibuka. Periksa izin kamera.', type: NoticeType.error);
     } finally {
       if (mounted) setState(() => _working = false);
     }
@@ -477,7 +500,7 @@ class _SiteChecklistPageState extends State<SiteChecklistPage> with WidgetsBindi
           again = await _readPhoto(reading.$1, reading.$2, path);
         }
       }
-    } catch (e) { _message('Kamera gagal: $e'); }
+    } catch (e) { _message('Kamera gagal: $e', type: NoticeType.error); }
     finally { if (mounted) { setState(() => _working = false); } }
   }
   Future<void> _collage(Map<String, dynamic> c) async {
@@ -494,12 +517,12 @@ class _SiteChecklistPageState extends State<SiteChecklistPage> with WidgetsBindi
           note: deleteAfter ? 'Laporan sudah terkirim. Foto penyusun kolase ini akan dihapus dari aplikasi setelah diunduh.' : null);
       if (!download || !mounted) { return; }
       await _photos!.saveCollageBytes(bytes, c);
-      if (!deleteAfter) { _message('${c['name']} disimpan ke galeri.'); return; }
+      if (!deleteAfter) { _message('${c['name']} disimpan ke galeri.', type: NoticeType.success); return; }
       try {
         await _photos!.removeMany(List<String>.from(c['photoIds'] as List));
-        _message('${c['name']} disimpan ke galeri. Fotonya dihapus dari aplikasi.');
-      } catch (e) { _message('${c['name']} disimpan ke galeri, tetapi foto gagal dihapus: $e'); }
-    } catch (e) { _message(e.toString()); }
+        _message('${c['name']} disimpan ke galeri. Fotonya dihapus dari aplikasi.', type: NoticeType.success);
+      } catch (e) { _message('${c['name']} disimpan ke galeri, tetapi foto gagal dihapus: $e', type: NoticeType.warning); }
+    } catch (e) { _message(e.toString(), type: NoticeType.error); }
     finally { if (mounted) { setState(() => _working = false); } }
   }
   Future<void> _deletePhotos() async {
@@ -507,14 +530,15 @@ class _SiteChecklistPageState extends State<SiteChecklistPage> with WidgetsBindi
     if (!await _confirm('Hapus semua foto?', 'Semua foto checklist dihapus dari aplikasi. Unduh kolase ke galeri dulu bila masih dibutuhkan. Isian angka tidak ikut dihapus.')) { return; }
     if (!mounted) { return; }
     setState(() => _working = true);
-    try { await _photos!.clear(); _message('Semua foto dihapus dari aplikasi.'); }
-    catch (e) { _message('Foto gagal dihapus: $e'); }
+    try { await _photos!.clear(); _message('Semua foto dihapus dari aplikasi.', type: NoticeType.success); }
+    catch (e) { _message('Foto gagal dihapus: $e', type: NoticeType.error); }
     finally { if (mounted) { setState(() => _working = false); } }
   }
   Future<void> _discardPending() async {
     if (_busy || !await _confirm('Hapus pending?', 'Batalkan laporan tersimpan ini? Jika koneksi sebelumnya terputus, periksa spreadsheet sebelum membuat laporan baru.')) { return; }
-    if (!await _prefs!.remove(_pendingKey)) { _message('Pending gagal dihapus.'); return; }
-    if (mounted) { setState(() { _pending = null; _note = 'Pending dihapus. Isian form tetap tersedia.'; }); }
+    if (!await _prefs!.remove(_pendingKey)) { _message('Pending gagal dihapus.', type: NoticeType.error); return; }
+    if (mounted) { setState(() => _pending = null); }
+    _message('Pending dihapus. Isian form tetap tersedia.', type: NoticeType.success);
   }
   Future<void> _reset() async {
     if (_busy || !await _confirm('Kosongkan form?', 'Semua isian dan pilihan petugas akan dikosongkan. Laporan pending tetap disimpan.')) { return; }
@@ -652,10 +676,10 @@ class _SiteChecklistPageState extends State<SiteChecklistPage> with WidgetsBindi
     try {
       final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
       if (!opened) {
-        _message(failure);
+        _message(failure, type: NoticeType.error);
       }
     } on Exception {
-      _message(failure);
+      _message(failure, type: NoticeType.error);
     } finally {
       if (mounted) {
         setState(() => _openingWhatsApp = false);
@@ -708,11 +732,11 @@ class _SiteChecklistPageState extends State<SiteChecklistPage> with WidgetsBindi
       }
       setState(() {
         if (_pending == null) _report = '';
-        _note = 'Draf berhasil diimpor. Periksa isian sebelum mengirim laporan.';
       });
+      _message('Draf berhasil diimpor. Periksa isian sebelum mengirim laporan.', type: NoticeType.success);
       await _saveDraft();
     } catch (e) {
-      _message('Gagal mengimpor checklist. $e');
+      _message('Gagal mengimpor checklist. $e', type: NoticeType.error);
     } finally {
       if (mounted) setState(() => _working = false);
     }
@@ -738,9 +762,9 @@ class _SiteChecklistPageState extends State<SiteChecklistPage> with WidgetsBindi
         mimeType: 'application/json',
         bytes: utf8.encode(data),
       );
-      if (file != null) _message('Draf checklist berhasil diekspor.');
+      if (file != null) _message('Draf checklist berhasil diekspor.', type: NoticeType.success);
     } catch (e) {
-      _message('Gagal mengekspor checklist. $e');
+      _message('Gagal mengekspor checklist. $e', type: NoticeType.error);
     } finally {
       if (mounted) setState(() => _working = false);
     }
@@ -758,50 +782,70 @@ class _SiteChecklistPageState extends State<SiteChecklistPage> with WidgetsBindi
       const SizedBox(height: 8), LinearProgressIndicator(value: fields.isEmpty ? 0 : filled / fields.length),
       const SizedBox(height: 12),
       if (config.json['import'] == true) ...[
-        Wrap(spacing: 8, runSpacing: 6, children: [
-          OutlinedButton.icon(onPressed: _busy ? null : _importChecklist,
-              icon: const Icon(Icons.file_open), label: const Text('Impor JSON')),
-          OutlinedButton.icon(onPressed: _busy ? null : _exportChecklist,
-              icon: const Icon(Icons.save_alt), label: const Text('Ekspor JSON')),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          FButton(variant: FButtonVariant.outline, mainAxisSize: MainAxisSize.min,
+              onPress: _busy ? null : _importChecklist,
+              prefix: const Icon(Icons.file_open, size: 18), child: const Text('Impor JSON')),
+          FButton(variant: FButtonVariant.outline, mainAxisSize: MainAxisSize.min,
+              onPress: _busy ? null : _exportChecklist,
+              prefix: const Icon(Icons.save_alt, size: 18), child: const Text('Ekspor JSON')),
         ]),
         const SizedBox(height: 12),
       ],
       _staffCard(config.names),
       SectionCard(title: 'Kolase Foto', child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Wrap(spacing: 8, children: [
-          for (final c in config.items('collages')) OutlinedButton.icon(onPressed: _busy ? null : () => _collage(c),
-              icon: const Icon(Icons.grid_view), label: Text(c['name'] as String)),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          for (final c in config.items('collages')) FButton(variant: FButtonVariant.outline,
+              mainAxisSize: MainAxisSize.min, onPress: _busy ? null : () => _collage(c),
+              prefix: const Icon(Icons.grid_view, size: 18), child: Text(c['name'] as String)),
         ]),
         const SizedBox(height: 8),
-        OutlinedButton.icon(
-            onPressed: _busy || !_reportSent || !(_photos?.hasAny ?? false) ? null : _deletePhotos,
-            icon: const Icon(Icons.delete_outline), label: const Text('Hapus Foto')),
-        if (!_reportSent) Text('Hapus Foto aktif setelah laporan terkirim.',
-            style: TextStyle(fontSize: 11, color: Colors.grey.shade600)),
+        Align(alignment: Alignment.centerLeft, child: FButton(
+            variant: FButtonVariant.outline, mainAxisSize: MainAxisSize.min,
+            onPress: _busy || !_reportSent || !(_photos?.hasAny ?? false) ? null : _deletePhotos,
+            prefix: const Icon(Icons.delete_outline, size: 18), child: const Text('Hapus Foto'))),
+        if (!_reportSent) Padding(padding: const EdgeInsets.only(top: 6),
+            child: Text('Hapus Foto aktif setelah laporan terkirim.',
+                style: TextStyle(fontSize: 11, color: Colors.grey.shade600))),
       ])),
       if (_pending == null && check.errors.isNotEmpty)
-        Text('Generate terkunci. ${check.errors.first}'),
-      FilledButton(
-        onPressed: _busy || _pending != null || check.errors.isNotEmpty ? null : _generate,
+        Padding(padding: const EdgeInsets.only(bottom: 8), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Icon(Icons.lock_outline, size: 16, color: Colors.orange.shade800),
+          const SizedBox(width: 6),
+          Expanded(child: Text('Generate terkunci. ${check.errors.first}',
+              style: TextStyle(fontSize: 12.5, color: Colors.orange.shade900))),
+        ])),
+      // Langkah yang sedang berjalan memakai tombol utama; langkah lain tombol garis.
+      FButton(
+        variant: _pending == null ? FButtonVariant.primary : FButtonVariant.outline,
+        onPress: _busy || _pending != null || check.errors.isNotEmpty ? null : _generate,
+        prefix: const Icon(Icons.description_outlined, size: 18),
         child: const Text('Generate Laporan'),
       ),
-      FilledButton(
-        onPressed: _busy || _pending == null ? null : () => _send(),
+      const SizedBox(height: 8),
+      FButton(
+        variant: _pending != null ? FButtonVariant.primary : FButtonVariant.outline,
+        onPress: _busy || _pending == null ? null : () => _send(),
+        prefix: const Icon(Icons.send, size: 18),
         child: Text(((_pending?['attempts'] as num?) ?? 0) > 0 ? 'Kirim ulang' : 'Kirim Laporan'),
       ),
       if (_pending != null) ...[
-        const Text('Yang akan dikirim adalah laporan yang sudah di-generate.'),
-        TextButton(onPressed: _busy ? null : _discardPending, child: const Text('Hapus pending')),
+        const Padding(padding: EdgeInsets.only(top: 8),
+            child: Text('Yang akan dikirim adalah laporan yang sudah di-generate.')),
+        Align(alignment: Alignment.centerLeft, child: FButton(
+            variant: FButtonVariant.ghost, mainAxisSize: MainAxisSize.min,
+            onPress: _busy ? null : _discardPending, child: const Text('Hapus pending'))),
       ],
       if (_busy) const LinearProgressIndicator(),
       if (_report.isNotEmpty) SectionCard(title: 'Teks Laporan', child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Wrap(spacing: 8, children: [
-          OutlinedButton(onPressed: () async { await Clipboard.setData(ClipboardData(text: _report)); _message('Teks laporan disalin.'); }, child: const Text('Salin')),
-          OutlinedButton(
-            onPressed: _openingWhatsApp ? null : _openWhatsApp,
-            child: const Text('Bagikan ke WhatsApp'),
-          ),
-        ]), SelectableText(_report),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          FButton(variant: FButtonVariant.outline, mainAxisSize: MainAxisSize.min,
+              onPress: () async { await Clipboard.setData(ClipboardData(text: _report)); _message('Teks laporan disalin.', type: NoticeType.success); },
+              prefix: const Icon(Icons.copy, size: 18), child: const Text('Salin')),
+          FButton(variant: FButtonVariant.outline, mainAxisSize: MainAxisSize.min,
+              onPress: _openingWhatsApp ? null : _openWhatsApp,
+              prefix: const Icon(Icons.share, size: 18), child: const Text('Bagikan ke WhatsApp')),
+        ]), const SizedBox(height: 8), SelectableText(_report),
       ])),
     ]);
   }
@@ -820,8 +864,9 @@ class _SiteChecklistPageState extends State<SiteChecklistPage> with WidgetsBindi
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           Text(_error),
           const SizedBox(height: 12),
-          FilledButton(
-            onPressed: () {
+          FButton(
+            mainAxisSize: MainAxisSize.min,
+            onPress: () {
               setState(() => _loading = true);
               _load(sync: true);
             },
@@ -833,9 +878,6 @@ class _SiteChecklistPageState extends State<SiteChecklistPage> with WidgetsBindi
           ? const Center(child: Text('konfigurasi Belum Ada'))
           : Stack(children: [
         Column(children: [
-          if (_note.isNotEmpty) Container(width: double.infinity, color: const Color(0xFFFFF3CD),
-              constraints: const BoxConstraints(maxHeight: 160), padding: const EdgeInsets.all(10),
-              child: SingleChildScrollView(child: Text(_note))),
           Expanded(child: _tab == config.tabIds.length ? _reportTab() : AbsorbPointer(
             absorbing: _busy,
             child: ListView(key: PageStorageKey(config.tabIds[_tab]),

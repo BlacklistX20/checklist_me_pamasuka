@@ -4,9 +4,11 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
+import 'package:forui/forui.dart';
 import 'package:http/http.dart' as http;
 
 import '../models/site_checklist_config.dart';
+import 'app_dialog.dart';
 import 'apps_script_client.dart';
 
 /// Pilihan pengguna di jendela hasil OCR.
@@ -123,64 +125,70 @@ class ChecklistOcr {
       Map<ChecklistFieldSpec, String> readings,
       Map<String, String> current,
       ) {
-    return showDialog<OcrReviewAction>(
+    return showFDialog<OcrReviewAction>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
+      builder: (dialogContext, style, animation) => AppDialog(
+        style: style,
+        animation: animation,
         title: const Text('Hasil OCR'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Padding(
-                padding: EdgeInsets.only(bottom: 6),
-                child: Row(
-                  children: [
-                    Expanded(flex: 5, child: Text('Kolom', style: _headStyle)),
-                    Expanded(flex: 3, child: Text('Sebelumnya', style: _headStyle)),
-                    Expanded(flex: 3, child: Text('Hasil OCR', style: _headStyle)),
-                  ],
-                ),
-              ),
-              const Divider(height: 1),
-              for (final entry in readings.entries)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 6),
+        body: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(dialogContext).height * 0.5),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Padding(
+                  padding: EdgeInsets.only(bottom: 6),
                   child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Expanded(
-                        flex: 5,
-                        child: Text(entry.key.label, style: const TextStyle(fontSize: 12.5)),
-                      ),
-                      Expanded(
-                        flex: 3,
-                        child: Text(
-                          _previous(current[entry.key.id]),
-                          style: const TextStyle(fontSize: 12.5, color: Colors.black54),
-                        ),
-                      ),
-                      Expanded(
-                        flex: 3,
-                        child: Text(
-                          '${entry.value} ${entry.key.unit}'.trim(),
-                          style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
-                        ),
-                      ),
+                      Expanded(flex: 5, child: Text('Kolom', style: _headStyle)),
+                      Expanded(flex: 3, child: Text('Sebelumnya', style: _headStyle)),
+                      Expanded(flex: 3, child: Text('Hasil OCR', style: _headStyle)),
                     ],
                   ),
                 ),
-            ],
+                const Divider(height: 1),
+                for (final entry in readings.entries)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          flex: 5,
+                          child: Text(entry.key.label, style: const TextStyle(fontSize: 12.5)),
+                        ),
+                        Expanded(
+                          flex: 3,
+                          child: Text(
+                            _previous(current[entry.key.id]),
+                            style: const TextStyle(fontSize: 12.5, color: Colors.black54),
+                          ),
+                        ),
+                        Expanded(
+                          flex: 3,
+                          child: Text(
+                            '${entry.value} ${entry.key.unit}'.trim(),
+                            style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
           ),
         ),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, OcrReviewAction.retake),
-            child: const Text('Ambil ulang'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, OcrReviewAction.apply),
+          FButton(
+            onPress: () => Navigator.of(dialogContext).pop(OcrReviewAction.apply),
             child: const Text('Terapkan'),
+          ),
+          FButton(
+            variant: FButtonVariant.outline,
+            onPress: () => Navigator.of(dialogContext).pop(OcrReviewAction.retake),
+            child: const Text('Ambil ulang'),
           ),
         ],
       ),

@@ -1,7 +1,9 @@
 import 'dart:convert';
 
+import 'package:checklist_me_pamasuka/components/app_theme.dart';
 import 'package:checklist_me_pamasuka/components/collage_preview.dart';
 import 'package:flutter/material.dart';
+import 'package:forui/forui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 // PNG 1x1 piksel yang valid.
@@ -16,6 +18,7 @@ Future<void> _open(
     }) async {
   await tester.pumpWidget(
     MaterialApp(
+      builder: (context, child) => FTheme(data: AppTheme.forui, child: child!),
       home: Builder(
         builder: (context) => Scaffold(
           body: Center(

@@ -8,11 +8,11 @@ import 'package:flutter_test/flutter_test.dart';
 ({Color color, double width}) _inputBorder(WidgetTester tester) {
   final borders = tester
       .widgetList<Container>(
-        find.descendant(
-          of: find.byType(UnitInputField),
-          matching: find.byType(Container),
-        ),
-      )
+    find.descendant(
+      of: find.byType(UnitInputField),
+      matching: find.byType(Container),
+    ),
+  )
       .map((c) => c.decoration)
       .whereType<BoxDecoration>()
       .map((d) => d.border)
@@ -23,10 +23,10 @@ import 'package:flutter_test/flutter_test.dart';
 }
 
 Future<void> _pump(
-  WidgetTester tester, {
-  bool ocrFilled = false,
-  bool isError = false,
-}) {
+    WidgetTester tester, {
+      bool ocrFilled = false,
+      bool isError = false,
+    }) {
   return tester.pumpWidget(
     MaterialApp(
       home: Scaffold(
@@ -71,16 +71,16 @@ void main() {
 
   group('SiteChecklistCard', () {
     ChecklistCardSpec spec() => const ChecklistCardSpec(
-          'rect1',
-          'Rectifier',
-          '1',
-          'Recti',
-          [
-            [ChecklistFieldSpec('rect1.kw', 'Daya', 'kW', 'Rect 01 kW')]
-          ],
-          [],
-          null,
-        );
+      'rect1',
+      'Rectifier',
+      '1',
+      'Recti',
+      [
+        [ChecklistFieldSpec('rect1.kw', 'Daya', 'kW', 'Rect 01 kW')]
+      ],
+      [],
+      null,
+    );
 
     Future<void> pumpCard(WidgetTester tester, Map<String, String> ocrValues) {
       return tester.pumpWidget(

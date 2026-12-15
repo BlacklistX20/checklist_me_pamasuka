@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:forui/forui.dart';
 
 /// Menampilkan pratinjau kolase hasil render. Mengembalikan true bila
 /// pengguna menekan "Unduh", false bila ditutup. [note] (opsional) tampil di
@@ -26,7 +27,6 @@ class _CollagePreviewSheet extends StatelessWidget {
   final String? note;
   const _CollagePreviewSheet({required this.title, required this.bytes, this.note});
 
-  static const Color _primaryRed = Color(0xFFE71E26);
 
   @override
   Widget build(BuildContext context) {
@@ -81,23 +81,19 @@ class _CollagePreviewSheet extends StatelessWidget {
             Row(
               children: [
                 Expanded(
-                  child: OutlinedButton(
-                    onPressed: () => Navigator.of(context).pop(false),
-                    style: OutlinedButton.styleFrom(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8))),
+                  child: FButton(
+                    variant: FButtonVariant.outline,
+                    onPress: () => Navigator.of(context).pop(false),
                     child: const Text('Tutup'),
                   ),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
                   flex: 2,
-                  child: ElevatedButton.icon(
-                    onPressed: () => Navigator.of(context).pop(true),
-                    icon: const Icon(Icons.download, size: 18, color: Colors.white),
-                    label: const Text('Unduh', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: _primaryRed,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                    ),
+                  child: FButton(
+                    onPress: () => Navigator.of(context).pop(true),
+                    prefix: const Icon(Icons.download, size: 18),
+                    child: const Text('Unduh'),
                   ),
                 ),
               ],
