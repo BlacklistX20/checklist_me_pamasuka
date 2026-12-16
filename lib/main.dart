@@ -4,11 +4,11 @@ import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:forui/forui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'components/app_notifier.dart';
-import 'components/app_theme.dart';
-import 'components/pin_auth.dart';
-import 'components/secret_store.dart';
-import 'pages/home_page.dart';
+import 'shared/app_notifier.dart';
+import 'shared/app_theme.dart';
+import 'features/auth/pin_auth.dart';
+import 'core/secret_store.dart';
+import 'features/home/home_page.dart';
 
 // Batas skala font sistem. Mengikuti pengaturan font pengguna, tetapi dibatasi agar
 // tata letak form padat tidak pecah.

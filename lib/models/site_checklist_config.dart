@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:math' as math;
 
-import '../components/number_utils.dart';
+import '../core/number_utils.dart';
 
 /// Konfigurasi satu site. ID dipakai sebagai identitas draft, bukan nama tampilan.
 class SiteChecklistConfig {

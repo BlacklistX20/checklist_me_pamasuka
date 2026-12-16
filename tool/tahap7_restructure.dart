@@ -217,9 +217,13 @@ void main(List<String> args) {
 
   stdout.writeln('Rencana:');
   stdout.writeln('  hapus   : ${activeDeletions.length} file');
-  for (final d in activeDeletions) stdout.writeln('    - $d');
+  for (final d in activeDeletions) {
+    stdout.writeln('    - $d');
+  }
   stdout.writeln('  pindah  : ${activeMoves.length} file');
-  for (final e in activeMoves.entries) stdout.writeln('    ${e.key}  ->  ${e.value}');
+  for (final e in activeMoves.entries) {
+    stdout.writeln('    ${e.key}  ->  ${e.value}');
+  }
   stdout.writeln('  impor diperbarui: $rewrittenImports baris di ${rewrites.length} file');
   if (dry) {
     stdout.writeln('\n(--dry-run: tidak ada yang diubah)');
